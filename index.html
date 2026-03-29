@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>最終完全版シューティング</title>
+<style>
+body { margin:0; overflow:hidden; background:black; }
+canvas { display:block; }
+#ui { position:absolute; top:10px; left:10px; color:white; }
+#menu, #difficultyMenu, #levelupMenu { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); text-align:center; color:white; }
+#bossBar { position:absolute; top:0; left:0; width:100%; height:10px; background:#333; display:none; }
+#bossHP { height:100%; width:100%; background:purple; }
+#touchUI {
+  position:absolute;
+  bottom:20px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  gap:20px;
+}
+.touchBtn {
+  width:60px;
+  height:60px;
+  background:rgba(255,255,255,0.2);
+  border-radius:50%;
+}
+button { padding:10px 20px; font-size:18px; margin:5px; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>シューティング完全版</h1>
+  <button onclick="showDifficulty()">スタート</button>
+</div>
+
+<div id="difficultyMenu" style="display:none">
+  <h2>難易度</h2>
+  <button onclick="startGame(1)">イージー</button>
+  <button onclick="startGame(2)">ノーマル</button>
+  <button onclick="startGame(3)">ハード</button>
+</div>
+
+<div id="levelupMenu" style="display:none">
+  <h2>強化</h2>
+  <button onclick="chooseUpgrade('power')">攻撃</button>
+  <button onclick="chooseUpgrade('speed')">速度</button>
+  <button onclick="chooseUpgrade('rate')">連射</button>
+</div>
+
+<div id="ui" style="display:none">
+スコア: <span id="score">0</span> |
+HP: <span id="hp">3</span> |
+Lv: <span id="level">1</span>
+</div>
+
+<div id="bossBar"><div id="bossHP"></div></div>
+
+<div id="touchUI">
+  <div class="touchBtn" id="left"></div>
+  <div class="touchBtn" id="right"></div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let gameRunning=false, difficulty=1;
+let player, bullets, enemies, enemyBullets, particles;
+let keys, score, boss, shootCooldown, level;
+let moveLeft=false, moveRight=false, shooting=false;
+
+function init(){
+  player = { x: canvas.width/2, y: canvas.height-80, hp:3, power:1, speed:5, rate:10 };
+  bullets=[]; enemies=[]; enemyBullets=[]; particles=[];
+  keys={}; score=0; boss=null; shootCooldown=0; level=1;
+}
+
+function showDifficulty(){
+  document.getElementById("menu").style.display="none";
+  document.getElementById("difficultyMenu").style.display="block";
+}
+
+function startGame(diff){
+  difficulty = diff;
+  document.getElementById("difficultyMenu").style.display="none";
+  document.getElementById("ui").style.display="block";
+  init(); gameRunning=true; update();
+}
+
+// タッチUI
+const leftBtn = document.getElementById("left");
+const rightBtn = document.getElementById("right");
+leftBtn.addEventListener("touchstart", ()=>moveLeft=true);
+leftBtn.addEventListener("touchend", ()=>moveLeft=false);
+rightBtn.addEventListener("touchstart", ()=>moveRight=true);
+rightBtn.addEventListener("touchend", ()=>moveRight=false);
+
+canvas.addEventListener("touchstart", ()=>shooting=true);
+canvas.addEventListener("touchend", ()=>shooting=false);
+
+// PC操作
+window.addEventListener("keydown",e=>{
+  keys[e.key]=true;
+  if(e.key==="ArrowLeft") moveLeft=true;
+  if(e.key==="ArrowRight") moveRight=true;
+  if(e.key===" ") shooting=true;
+});
+window.addEventListener("keyup",e=>{
+  keys[e.key]=false;
+  if(e.key==="ArrowLeft") moveLeft=false;
+  if(e.key==="ArrowRight") moveRight=false;
+  if(e.key===" ") shooting=false;
+});
+
+function shoot(){
+  if(shootCooldown<=0){
+    for(let i=0;i<player.power;i++){
+      bullets.push({x:player.x+(i-player.power/2)*10,y:player.y});
+    }
+    shootCooldown = player.rate;
+  }
+}
+
+function levelUp(){
+  gameRunning=false;
+  document.getElementById("levelupMenu").style.display="block";
+}
+
+function chooseUpgrade(type){
+  if(type==='power') player.power++;
+  if(type==='speed') player.speed+=1;
+  if(type==='rate') player.rate=Math.max(3, player.rate-1);
+  level++;
+  document.getElementById("levelupMenu").style.display="none";
+  gameRunning=true;
+  update();
+}
+
+setInterval(()=>{
+  if(!gameRunning) return;
+  enemies.push({x:Math.random()*canvas.width,y:0,hp:2+difficulty,speed:2+difficulty});
+},800);
+
+function spawnBoss(){
+  boss={x:canvas.width/2,y:100,hp:200,maxHp:200};
+  document.getElementById("bossBar").style.display="block";
+}
+
+function drawBackground(){
+  let grad = ctx.createLinearGradient(0,0,0,canvas.height);
+  grad.addColorStop(0,"#000010");
+  grad.addColorStop(1,"#000000");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+function drawPlayer(){
+  ctx.fillStyle="cyan";
+  ctx.beginPath();
+  ctx.moveTo(player.x, player.y-15);
+  ctx.lineTo(player.x-10, player.y+10);
+  ctx.lineTo(player.x+10, player.y+10);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawBullets(){
+  bullets.forEach((b,i)=>{
+    b.y-=10;
+    ctx.fillStyle="lime";
+    ctx.fillRect(b.x-2,b.y-10,4,10);
+    if(b.y<0) bullets.splice(i,1);
+  });
+}
+
+function drawEnemies(){
+  enemies.forEach((e,ei)=>{
+    e.y+=e.speed;
+    ctx.fillStyle="red";
+    ctx.fillRect(e.x-10,e.y-10,20,20);
+
+    if(Math.random()<0.02*difficulty) enemyBullets.push({x:e.x,y:e.y});
+
+    bullets.forEach((b,bi)=>{
+      if(Math.abs(b.x-e.x)<15 && Math.abs(b.y-e.y)<15){
+        e.hp--; bullets.splice(bi,1);
+        if(e.hp<=0){ score+=10; enemies.splice(ei,1);} }
+    });
+  });
+}
+
+function drawEnemyBullets(){
+  enemyBullets.forEach((eb,ebi)=>{
+    eb.y+=5;
+    ctx.fillStyle="yellow";
+    ctx.fillRect(eb.x-3,eb.y-3,6,6);
+    if(Math.abs(eb.x-player.x)<15 && Math.abs(eb.y-player.y)<15){
+      player.hp--; enemyBullets.splice(ebi,1);
+    }
+  });
+}
+
+function drawBoss(){
+  if(!boss) return;
+  ctx.fillStyle="purple";
+  ctx.fillRect(boss.x-40,boss.y-40,80,80);
+
+  bullets.forEach((b,bi)=>{
+    if(Math.abs(b.x-boss.x)<50 && Math.abs(b.y-boss.y)<50){
+      boss.hp--; bullets.splice(bi,1);
+    }
+  });
+
+  document.getElementById("bossHP").style.width=(boss.hp/boss.maxHp*100)+"%";
+
+  if(boss.hp<=0){ score+=5000; boss=null; document.getElementById("bossBar").style.display="none"; }
+}
+
+function update(){
+  if(!gameRunning) return;
+
+  if(score>=99999){ alert("クリア！"); location.reload(); return; }
+  if(score>level*1000){ levelUp(); return; }
+
+  drawBackground();
+
+  if(moveLeft) player.x-=player.speed;
+  if(moveRight) player.x+=player.speed;
+  if(keys[" "] || shooting) shoot();
+
+  drawPlayer();
+  shootCooldown--;
+
+  drawBullets();
+  drawEnemies();
+  drawEnemyBullets();
+
+  if(score>200 && !boss) spawnBoss();
+  drawBoss();
+
+  document.getElementById("score").textContent=score;
+  document.getElementById("hp").textContent=player.hp;
+  document.getElementById("level").textContent=level;
+
+  if(player.hp<=0){ alert("ゲームオーバー"); location.reload(); }
+
+  requestAnimationFrame(update);
+}
+</script>
+</body>
+</html>
